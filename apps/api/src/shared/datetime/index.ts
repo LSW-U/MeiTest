@@ -44,6 +44,43 @@ export function getDaysAgoInTz(daysAgo: number, tz: string = MARKET_TIMEZONE): s
 }
 
 /**
+ * 取指定时区下"今天"的当地零点 UTC instant
+ *
+ * 20261129 时区边界 bug 修复：原各调用点拼 `${dateStr}T00:00:00.000Z` 是 UTC 零点，
+ * 对 UTC+9 的 Dili 实为当地 09:00 —— 当地 00:00–09:00 完成的单会掉出「今日」窗口
+ * （实证：骑手清晨送达单今日统计归 0）。本函数用 Date.UTC(y,m,d) 减 tz 偏移构造
+ * 真正的当地零点。仅支持固定偏移时区（Dili UTC+9 无夏令时，项目口径锁定）；
+ * 带夏令时时区需换 Intl offset 计算，勿直接复用。
+ */
+export function getDayStartInTz(tz: string = MARKET_TIMEZONE): Date {
+  const dateStr = getDaysAgoInTz(0, tz);
+  const asUtc = new Date(`${dateStr}T00:00:00.000Z`);
+  // 用该时刻在 tz 的时钟读数反推偏移：offsetMs = utc − tzWallClock（负数，Dili −9h）
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(asUtc);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  const asTzMs = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  );
+  const offsetMs = asUtc.getTime() - asTzMs;
+  // 当地零点 = UTC 零点 + offsetMs（Dili：UTC 00:00 − 9h = 前一日 15:00Z，即当地 11-29 00:00）
+  return new Date(asUtc.getTime() + offsetMs);
+}
+
+/**
  * 校验字符串是否 YYYY-MM-DD 格式 + 真实合法日期（拒绝 2/30 等）
  *
  * V8 的 Date.parse 对 '2026-02-30' 是宽容解析（roll over 到 3/2），

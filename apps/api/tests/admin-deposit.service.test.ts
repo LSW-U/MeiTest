@@ -501,7 +501,7 @@ describe('AdminDepositService', () => {
       const todayCall = mockDb.deliveryTask.count.mock.calls[1]?.[0] as {
         where: { updatedAt: { gte: Date } };
       };
-      expect(todayCall.where.updatedAt.gte.toISOString()).toBe('2026-10-12T00:00:00.000Z');
+      expect(todayCall.where.updatedAt.gte.toISOString()).toBe('2026-10-11T15:00:00.000Z');
     });
   });
 

@@ -24,7 +24,7 @@
  */
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { db } from '../../shared/db';
-import { MARKET_TIMEZONE, getDaysAgoInTz } from '../../shared/datetime';
+import { MARKET_TIMEZONE, getDayStartInTz } from '../../shared/datetime';
 import type {
   RiderOrderHistoryItemType,
   RiderOrderHistoryQueryType,
@@ -256,15 +256,15 @@ export class RiderOrderHistoryService {
   /**
    * 今日统计（§2.3，批1）：Dili 当日 completed 任务数 + 配送费收入合计（分）。
    *
-   * 时区：复用 shared/datetime getDaysAgoInTz(0, MARKET_TIMEZONE) 取 Dili 当日
+   * 时区：getDayStartInTz(MARKET_TIMEZONE) 取 Dili 当日真实零点
    * YYYY-MM-DD，再构 UTC 午夜边界（earnings.service diliDateN 同款，不手写 UTC+9 offset）。
    * 口径：count 与 totalIncome 同源同条件（只算 completed），与 history 列表/status-counts
    * 的 completed 派生一致（R12）。
    */
   async getTodayStats(userSub: string): Promise<RiderOrderTodayStatsType> {
     const profileId = await this.resolveProfileId(userSub);
-    // Dili 当日 00:00（UTC instant）；上界 = +24h（Dili 无夏令时）
-    const dayStart = new Date(`${getDaysAgoInTz(0, MARKET_TIMEZONE)}T00:00:00.000Z`);
+    // Dili 当日 00:00（UTC instant，getDayStartInTz 20261129 时区边界修复）；上界 = +24h（Dili 无夏令时）
+    const dayStart = getDayStartInTz(MARKET_TIMEZONE);
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
 
     const tasks = (await db.deliveryTask.findMany({

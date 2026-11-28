@@ -21,10 +21,12 @@ vi.mock('../src/shared/db', () => {
   const settlementFindMany = vi.fn();
   const settlementCount = vi.fn();
   const wrAggregate = vi.fn();
+  const deliveryTaskFindMany = vi.fn();
   const db = {
     riderProfile: { findUnique: profileFindUnique },
     settlement: { aggregate: settlementAggregate, findMany: settlementFindMany, count: settlementCount },
     withdrawalRequest: { aggregate: wrAggregate },
+    deliveryTask: { findMany: deliveryTaskFindMany },
   };
   return { db, withTransaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) => fn(db)) };
 });
@@ -41,6 +43,7 @@ const settlementAggregate = db.settlement.aggregate as unknown as ReturnType<typ
 const settlementFindMany = db.settlement.findMany as unknown as ReturnType<typeof vi.fn>;
 const settlementCount = db.settlement.count as unknown as ReturnType<typeof vi.fn>;
 const wrAggregate = db.withdrawalRequest.aggregate as unknown as ReturnType<typeof vi.fn>;
+const deliveryTaskFindMany = db.deliveryTask.findMany as unknown as ReturnType<typeof vi.fn>;
 
 /** WithdrawalService 桩：RiderEarningsService 只复用 create/list */
 const withdrawStub = {
@@ -62,6 +65,8 @@ beforeEach(() => {
   wrAggregate.mockResolvedValue({ _sum: { amount: 5000 } });
   settlementFindMany.mockResolvedValue([]);
   settlementCount.mockResolvedValue(0);
+  // 20261129 estimatedToday：今日 DELIVERED 任务直算（默认空集）
+  deliveryTaskFindMany.mockResolvedValue([]);
 });
 
 describe('RiderEarningsService — 越权（任务书单测 1）', () => {

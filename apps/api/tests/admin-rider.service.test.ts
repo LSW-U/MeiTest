@@ -245,7 +245,8 @@ describe('RiderService.adminRiders (W7-ext-D)', () => {
     it('批2 时区：今日单量边界用 Dili 当日日期（getDaysAgoInTz 模式），随 Dili 日切而非 UTC/本地午夜', async () => {
       vi.useFakeTimers();
       // 2026-10-11T17:00:00Z = Dili 2026-10-12 02:00 → Dili 当日日期 = 2026-10-12，
-      // 边界 = getTodayStats 同款 `${diliDate}T00:00:00.000Z`（先例口径，order-history.service:267）
+      // 边界 = getDayStartInTz（20261129 时区边界修复）：Dili 当日真实零点 = UTC 前一日 15:00
+      // （旧 `${diliDate}T00:00:00.000Z` 是 Dili 当地 09:00，当地 00:00–09:00 单量掉出今日窗口）
       vi.setSystemTime(new Date('2026-10-11T17:00:00Z'));
       mockDb.riderProfile.findMany.mockResolvedValue([sampleProfile]);
       mockDb.deliveryTask.groupBy.mockResolvedValue([]);
@@ -255,7 +256,7 @@ describe('RiderService.adminRiders (W7-ext-D)', () => {
       const call = mockDb.deliveryTask.groupBy.mock.calls[0]?.[0] as {
         where: { updatedAt: { gte: Date } };
       };
-      expect(call.where.updatedAt.gte.toISOString()).toBe('2026-10-12T00:00:00.000Z');
+      expect(call.where.updatedAt.gte.toISOString()).toBe('2026-10-11T15:00:00.000Z');
     });
   });
 

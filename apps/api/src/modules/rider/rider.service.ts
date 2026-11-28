@@ -26,7 +26,7 @@ import { db, withTransaction } from '../../shared/db';
 import { redis } from '../../shared/cache';
 import { logger } from '../../shared/logger/logger';
 import { decimalToNumber } from '@meimart/shared-utils';
-import { MARKET_TIMEZONE, getDaysAgoInTz } from '../../shared/datetime';
+import { MARKET_TIMEZONE, getDayStartInTz } from '../../shared/datetime';
 
 /** 骑手申请状态 */
 export type ApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -602,7 +602,7 @@ export class RiderService {
     // 批2 性能清理（20261012）：今日边界改 Dili 时区（原 setHours(0,0,0,0) 用服务器本地时区，
     //   UTC 服务器上「今日单量」会在 Dili 00:00-09:00 之间算错一天；
     //   对齐 order-history.service getTodayStats 的 getDaysAgoInTz(0, MARKET_TIMEZONE) 模式）
-    const todayStart = new Date(`${getDaysAgoInTz(0, MARKET_TIMEZONE)}T00:00:00.000Z`);
+    const todayStart = getDayStartInTz(MARKET_TIMEZONE); // 20261129 时区边界修复：原 T00:00:00Z 是 Dili 当地 09:00
     const [enabledTiers, todayCounts] = await Promise.all([
       db.riderDepositTier.findMany({
         where: { enabled: true },

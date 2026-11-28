@@ -22,7 +22,7 @@
  */
 import { Injectable, Inject, ForbiddenException } from '@nestjs/common';
 import { db } from '../../shared/db';
-import { MARKET_TIMEZONE, getDaysAgoInTz } from '../../shared/datetime';
+import { MARKET_TIMEZONE, getDayStartInTz, getDaysAgoInTz } from '../../shared/datetime';
 import type {
   RiderEarningsSummaryType,
   RiderEarningsTransactionType,
@@ -82,7 +82,8 @@ export class RiderEarningsService {
 
     // 今日预计收入（实时口径 20261129）：直接数当日 DELIVERED 任务 × deliveryFee，
     // 不经结算单——对齐 order-history.service getTodayStats（R12 口径，订单未取消）。
-    const dayStart = new Date(`${getDaysAgoInTz(0, MARKET_TIMEZONE)}T00:00:00.000Z`);
+    // 20261129 时区边界修复：getDayStartInTz = Dili 真实零点（原 T00:00:00Z 是当地 09:00）
+    const dayStart = getDayStartInTz(MARKET_TIMEZONE);
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
     const todayTasks = (await db.deliveryTask.findMany({
       where: {

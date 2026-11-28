@@ -320,18 +320,19 @@ describe('RiderOrderHistoryService.getTodayStats — 批1 A2', () => {
     );
   });
 
-  it('deliveredAt 边界 = Dili 当日 [00:00, +24h)（MARKET_TIMEZONE helper，非手写 offset）', async () => {
-    // Dili = UTC+9：Dili 今日日期字符串 → 构造的 gte 是 UTC 午夜墙上时间
+  it('deliveredAt 边界 = Dili 当日真实零点 [00:00, +24h)（getDayStartInTz，20261129 时区边界修复）', async () => {
+    // Dili = UTC+9：当日零点 = UTC 前一日 15:00（旧 T00:00:00Z 是 Dili 当地 09:00，清晨单掉出窗口）
     await service().getTodayStats(SUB);
     const where = taskFindMany.mock.calls[0][0].where as { deliveredAt: { gte: Date; lt: Date } };
     const { gte, lt } = where.deliveredAt;
-    // gte = 'YYYY-MM-DDT00:00:00.000Z'（Dili 日期 + UTC 午夜，earnings.service diliDateN 同款）
-    expect(gte.toISOString()).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/);
+    const { getDayStartInTz, MARKET_TIMEZONE } = await import('../src/shared/datetime');
+    // gte = getDayStartInTz 真实 Dili 零点（UTC-9h 偏移，非 UTC 午夜）
+    expect(gte.toISOString()).toBe(getDayStartInTz(MARKET_TIMEZONE).toISOString());
     // 上界 = gte + 24h（Dili 无夏令时）
     expect(lt.getTime() - gte.getTime()).toBe(24 * 3600 * 1000);
-    // gte 日期 = getDaysAgoInTz(0)（Dili 当日）——与 helper 输出一致
-    const { getDaysAgoInTz, MARKET_TIMEZONE } = await import('../src/shared/datetime');
-    expect(gte.toISOString().slice(0, 10)).toBe(getDaysAgoInTz(0, MARKET_TIMEZONE));
+    // readback：gte 在 Dili 时钟下必须是 00:00:00 当日
+    const dili = gte.toLocaleString('en-CA', { timeZone: MARKET_TIMEZONE, hour12: false });
+    expect(dili).toMatch(/00:00:00/);
   });
 
   it('count 与 totalIncome 同口径：同一次查询求和（Σ deliveryFee 分）', async () => {
