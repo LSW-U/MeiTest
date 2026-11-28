@@ -248,8 +248,9 @@ export class SearchService {
     //   ZSET 词是 normalize 后的真实搜索词，包含匹配会产生大量碎片词（已治理 dc3bfee）
     // Why searchCount 恒 0（非 zsetScore 兜底）：包含回退词不是前缀命中的热搜词，
     //   zsetScore 只含前缀命中段，get 恒 undefined——与商品名源口径一致 push(n, 0)
-    // 触发条件是前缀不满 limit（need > 0 短路）：高频头部词几乎不触发，
-    //   ILIKE '%x%' 走 trgm 索引效果差但商品表当前量级全扫成本可忽略（方案 v2 §3.4）
+    // 触发条件是前缀不满 limit（need > 0 短路）：高频头部词几乎不触发；
+    //   gin_trgm_ops 索引本身支持 %x% 包含查询，当前量级下全扫成本可忽略，
+    //   商品量级上来后 trgm 索引是天然保护（方案 v2 §3.4）
     const need = safeLimit - result.length;
     if (need > 0) {
       const containsPattern = `%${normalizedPrefix}%`;
