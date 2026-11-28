@@ -80,6 +80,24 @@ export class RiderEarningsService {
   async getSummary(userSub: string): Promise<RiderEarningsSummaryType> {
     const profileId = await this.resolveProfileId(userSub);
 
+    // 今日预计收入（实时口径 20261129）：直接数当日 DELIVERED 任务 × deliveryFee，
+    // 不经结算单——对齐 order-history.service getTodayStats（R12 口径，订单未取消）。
+    const dayStart = new Date(`${getDaysAgoInTz(0, MARKET_TIMEZONE)}T00:00:00.000Z`);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
+    const todayTasks = (await db.deliveryTask.findMany({
+      where: {
+        riderId: profileId,
+        status: 'DELIVERED',
+        deliveredAt: { gte: dayStart, lt: dayEnd },
+        order: { status: { not: 'CANCELLED' } },
+      },
+      select: { order: { select: { deliveryFee: true } } },
+    })) as Array<{ order: { deliveryFee: number } | null }>;
+    const estimatedToday = todayTasks.reduce(
+      (sum, t) => sum + (t.order?.deliveryFee ?? 0),
+      0,
+    );
+
     const [settledAgg, paidAgg, today, weekly, monthly] = await Promise.all([
       db.settlement.aggregate({
         where: {
@@ -104,6 +122,7 @@ export class RiderEarningsService {
       today,
       weekly,
       monthly,
+      estimatedToday,
     };
   }
 

@@ -9949,11 +9949,16 @@ components:
           type: integer
           minimum: 0
           maximum: 999999
+        estimatedToday:
+          type: integer
+          minimum: 0
+          maximum: 999999
       required:
         - availableBalance
         - today
         - weekly
         - monthly
+        - estimatedToday
     RiderEarningsSummaryResponse:
       type: object
       properties:
@@ -9980,11 +9985,16 @@ components:
               type: integer
               minimum: 0
               maximum: 999999
+            estimatedToday:
+              type: integer
+              minimum: 0
+              maximum: 999999
           required:
             - availableBalance
             - today
             - weekly
             - monthly
+            - estimatedToday
         message:
           type: string
       required:
@@ -43616,11 +43626,16 @@ paths:
                         type: integer
                         minimum: 0
                         maximum: 999999
+                      estimatedToday:
+                        type: integer
+                        minimum: 0
+                        maximum: 999999
                     required:
                       - availableBalance
                       - today
                       - weekly
                       - monthly
+                      - estimatedToday
                   message:
                     type: string
                 required:

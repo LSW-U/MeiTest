@@ -25,6 +25,12 @@ export const RiderEarningsSummary = z.object({
   weekly: Money,
   /** 近 30 天滚动窗口结算收入（分） */
   monthly: Money,
+  /**
+   * 今日预计收入（分，实时口径 20261129）：当日已送达任务 × deliveryFee 直算，
+   * 不经结算单（与 order-history getTodayStats 同源同条件：DELIVERED + 订单未取消）。
+   * 与 today（T+1 结算口径）并存——today 次日结算后才有值，estimatedToday 实时。
+   */
+  estimatedToday: Money,
 });
 export type RiderEarningsSummaryType = z.infer<typeof RiderEarningsSummary>;
 

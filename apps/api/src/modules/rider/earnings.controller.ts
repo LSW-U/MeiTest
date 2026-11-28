@@ -39,7 +39,7 @@ import {
 export class RiderEarningsController {
   constructor(@Inject(RiderEarningsService) private readonly earnings: RiderEarningsService) {}
 
-  /** 收入汇总（T+1 口径：today 当日未结算记 0，前端提示"今日收入次日到账"） */
+  /** 收入汇总（T+1 口径：today 当日未结算记 0；estimatedToday 实时预计收入 20261129） */
   @Get('earnings/summary')
   async summary(@Request() req: { user: RequestUser }) {
     const data = await this.earnings.getSummary(req.user.sub);
