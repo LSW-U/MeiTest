@@ -242,6 +242,42 @@ export class SearchService {
     // 商品名兜底（searchCount = 0，无热搜数据）
     productNames.forEach((n) => push(n, 0));
 
+    // 包含回退垫底（20261129 拍板 B，方案 v2）：前缀命中不足 limit 时，商品名包含匹配补位。
+    // Why 不回退进词库/ZSET：词库是运营可控封闭集（BLOCKED 全链路已过滤），
+    //   包含匹配语义上属于「商品相关词」——只从商品名取，污染面可控；
+    //   ZSET 词是 normalize 后的真实搜索词，包含匹配会产生大量碎片词（已治理 dc3bfee）
+    // Why searchCount 恒 0（非 zsetScore 兜底）：包含回退词不是前缀命中的热搜词，
+    //   zsetScore 只含前缀命中段，get 恒 undefined——与商品名源口径一致 push(n, 0)
+    // 触发条件是前缀不满 limit（need > 0 短路）：高频头部词几乎不触发，
+    //   ILIKE '%x%' 走 trgm 索引效果差但商品表当前量级全扫成本可忽略（方案 v2 §3.4）
+    const need = safeLimit - result.length;
+    if (need > 0) {
+      const containsPattern = `%${normalizedPrefix}%`;
+      const containsRows = await db.$queryRaw<{ name: unknown }[]>`
+        SELECT name FROM products
+        WHERE status = 'ACTIVE'
+          AND (name->>${safeLang} ILIKE ${containsPattern}
+            OR name->>'en' ILIKE ${containsPattern})
+        LIMIT ${need * 3}
+      `;
+      // Why need*3：包含命中可能整词与前缀段重复（seen 过滤后不足），多取留余量
+      for (const r of containsRows) {
+        if (result.length >= safeLimit) break;
+        const name = r.name as Record<string, string> | null;
+        const langName = name?.[safeLang];
+        const enName = name?.en;
+        // JS 层二次过滤 includes(prefix)（同现商品名源模式）：SQL 匹配 lang OR en，
+        // 返回 word 必须真正包含 prefix——防 lang 命中返 en 词的错位困惑
+        const word =
+          langName && langName.toLowerCase().includes(normalizedPrefix)
+            ? langName
+            : enName && enName.toLowerCase().includes(normalizedPrefix)
+              ? enName
+              : null;
+        if (word) push(word, 0);
+      }
+    }
+
     return result;
   }
 

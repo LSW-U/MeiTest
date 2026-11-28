@@ -281,6 +281,69 @@ describe('SearchService', () => {
       await service.suggest('a', 'fr', 8);
       expect(m.redisZrevrange.mock.calls[0][0]).toBe('hotsearch:en');
     });
+
+    // ── 包含回退垫底（20261129 拍板 B，方案 v2）──
+    it('前缀空 → 包含回返「鸡肉」（ILIKE %肉% 双语，searchCount=0）', async () => {
+      m.hotSearchTermFindMany.mockResolvedValue([]);
+      m.redisZrevrange.mockResolvedValue([]);
+      // 第 1 次 $queryRaw = 前缀段（返回空），第 2 次 = 包含回退段
+      m.queryRaw
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ name: { zh: '鸡肉', en: 'Chicken' } }]);
+
+      const result = await service.suggest('肉', 'zh', 8);
+      expect(result.map((r) => r.word)).toEqual(['鸡肉']);
+      expect(result[0].searchCount).toBe(0);
+      // 第 2 次查询参数：[strings, safeLang, containsPattern, containsPattern, limit]
+      const args = m.queryRaw.mock.calls[1];
+      expect(args[2]).toBe('%肉%');
+    });
+
+    it('前缀满 limit → 不发包含查询（need>0 短路，$queryRaw 仅 1 次）', async () => {
+      m.hotSearchTermFindMany.mockResolvedValue([]);
+      m.redisZrevrange.mockResolvedValue(['a1', '1', 'a2', '2', 'a3', '3']);
+      m.queryRaw.mockResolvedValue([]);
+      const result = await service.suggest('a', 'en', 3);
+      expect(result).toHaveLength(3);
+      expect(m.queryRaw).toHaveBeenCalledTimes(1); // 仅前缀段，回退未执行
+    });
+
+    it('包含命中词与前缀命中重复 → 去重只出现一次（seen 复用）', async () => {
+      m.hotSearchTermFindMany.mockResolvedValue([]);
+      m.redisZrevrange.mockResolvedValue(['鸡肉', '7']);
+      m.queryRaw
+        .mockResolvedValueOnce([]) // 前缀段空（prefix=肉 无前缀命中？ZSET 有鸡肉——前缀「肉」）
+        .mockResolvedValueOnce([{ name: { zh: '鸡肉' } }]);
+      // 注：ZSET 鸡肉 是前缀「肉」的漏网词（鸡肉 不以肉开头，不进 zsetScore），
+      // 用 PINNED 词库制造前缀命中更直接：
+      m.queryRaw.mockReset();
+      m.hotSearchTermFindMany.mockResolvedValue([
+        { word: '鸡肉', type: 'PINNED', sortOrder: 0 },
+      ]);
+      m.redisZrevrange.mockResolvedValue([]);
+      m.queryRaw
+        .mockResolvedValueOnce([]) // 前缀段（前缀查商品名）空
+        .mockResolvedValueOnce([{ name: { zh: '鸡肉', en: 'Chicken' } }]); // 包含段再命中同名
+
+      const result = await service.suggest('肉', 'zh', 8);
+      const words = result.map((r) => r.word);
+      expect(words.filter((w) => w === '鸡肉')).toHaveLength(1);
+    });
+
+    it('BLOCKED 词经包含回退命中 → 被过滤（push 三重守卫白得）', async () => {
+      m.hotSearchTermFindMany.mockResolvedValue([
+        { word: '坏词', type: 'BLOCKED', sortOrder: 0 },
+      ]);
+      m.redisZrevrange.mockResolvedValue([]);
+      m.queryRaw
+        .mockResolvedValueOnce([])
+        // 商品名 exact = BLOCKED 词「坏词」（key 命中 blocked set 被剔除）
+        .mockResolvedValueOnce([{ name: { zh: '坏词', en: 'Bad Product' } }]);
+
+      const result = await service.suggest('坏', 'zh', 8);
+      expect(result.map((r) => r.word)).not.toContain('坏词');
+      expect(result).toHaveLength(0);
+    });
   });
 
   describe('admin CRUD', () => {
