@@ -179,8 +179,10 @@ export const Order = z.object({
   /**
    * 替换品批1（2026-10-29 D9/D13）：订单级替换策略 + SPECIFY 白名单。
    * 默认 ALLOW（向后兼容存量单）；SPECIFY 时 allowedReplacementSkuIds 非空。
+   * 缺货策略扩展 2026-11-29：加 CONTACT（同 ALLOW + 登记写 CONTACT_REQUIRED 事件）、
+   * SHIP_PARTIAL（不走建议，缺货项自动单项退款，其余项照常配送）。
    */
-  replacementPolicy: z.enum(['ALLOW', 'SPECIFY', 'NONE']).optional(),
+  replacementPolicy: z.enum(['ALLOW', 'SPECIFY', 'NONE', 'CONTACT', 'SHIP_PARTIAL']).optional(),
   allowedReplacementSkuIds: z.array(Id).nullable().optional(),
   /**
    * 预约单标注（保证金批A P2-1 2026-09-10）：true = 本次下单走了预约（打烊时段）。
@@ -216,8 +218,10 @@ export const CreateOrderRequest = z.object({
   /**
    * 替换品批1（2026-10-29 D9/D13）：下单三选一替换策略，缺省 = ALLOW。
    * SPECIFY 必须带非空 allowedReplacementSkuIds；NONE 禁带白名单（refine 校验）。
+   * 缺货策略扩展 2026-11-29：加 CONTACT / SHIP_PARTIAL（同枚举口径，refine 规则不变——
+   * 仅 SPECIFY 可带白名单，CONTACT/SHIP_PARTIAL 带白名单自动 400）。
    */
-  replacementPolicy: z.enum(['ALLOW', 'SPECIFY', 'NONE']).optional(),
+  replacementPolicy: z.enum(['ALLOW', 'SPECIFY', 'NONE', 'CONTACT', 'SHIP_PARTIAL']).optional(),
   /** SPECIFY 白名单：允许的替代 SKU id 集合（仅 SPECIFY 传入） */
   allowedReplacementSkuIds: z.array(Id).optional(),
 }).superRefine((v, ctx) => {

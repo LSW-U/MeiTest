@@ -5566,7 +5566,7 @@ export interface paths {
                             /** Format: date-time */
                             scheduledFor: string | null;
                             /** @enum {string} */
-                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                             allowedReplacementSkuIds?: string[] | null;
                             acceptingReservation: boolean;
                         }[];
@@ -5599,7 +5599,7 @@ export interface paths {
                         /** Format: uuid */
                         couponId?: string;
                         /** @enum {string} */
-                        replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                        replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                         allowedReplacementSkuIds?: string[];
                     };
                 };
@@ -5710,7 +5710,7 @@ export interface paths {
                             /** Format: date-time */
                             scheduledFor: string | null;
                             /** @enum {string} */
-                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                             allowedReplacementSkuIds?: string[] | null;
                             acceptingReservation: boolean;
                         };
@@ -7126,7 +7126,7 @@ export interface paths {
                             /** Format: date-time */
                             scheduledFor: string | null;
                             /** @enum {string} */
-                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                             allowedReplacementSkuIds?: string[] | null;
                             acceptingReservation: boolean;
                         };
@@ -12187,7 +12187,7 @@ export interface paths {
                                     /** Format: date-time */
                                     scheduledFor: string | null;
                                     /** @enum {string} */
-                                    replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                                    replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                                     allowedReplacementSkuIds?: string[] | null;
                                     acceptingReservation: boolean;
                                 }[];
@@ -12373,7 +12373,7 @@ export interface paths {
                                 /** Format: date-time */
                                 scheduledFor: string | null;
                                 /** @enum {string} */
-                                replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                                replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                                 allowedReplacementSkuIds?: string[] | null;
                                 acceptingReservation: boolean;
                             };
@@ -12532,7 +12532,7 @@ export interface paths {
                                 /** Format: date-time */
                                 scheduledFor: string | null;
                                 /** @enum {string} */
-                                replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+                                replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
                                 allowedReplacementSkuIds?: string[] | null;
                                 acceptingReservation: boolean;
                             };
@@ -23270,6 +23270,7 @@ export interface paths {
                                 today: number;
                                 weekly: number;
                                 monthly: number;
+                                estimatedToday: number;
                             };
                             message?: string;
                         };
@@ -26870,7 +26871,7 @@ export interface components {
             /** Format: date-time */
             scheduledFor: string | null;
             /** @enum {string} */
-            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
             allowedReplacementSkuIds?: string[] | null;
             acceptingReservation: boolean;
         };
@@ -26923,7 +26924,7 @@ export interface components {
             /** Format: uuid */
             couponId?: string;
             /** @enum {string} */
-            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE";
+            replacementPolicy?: "ALLOW" | "SPECIFY" | "NONE" | "CONTACT" | "SHIP_PARTIAL";
             allowedReplacementSkuIds?: string[];
         };
         CancelOrderRequest: {
@@ -29135,6 +29136,7 @@ export interface components {
             today: number;
             weekly: number;
             monthly: number;
+            estimatedToday: number;
         };
         RiderEarningsSummaryResponse: {
             /** @enum {boolean} */
@@ -29144,6 +29146,7 @@ export interface components {
                 today: number;
                 weekly: number;
                 monthly: number;
+                estimatedToday: number;
             };
             message?: string;
         };

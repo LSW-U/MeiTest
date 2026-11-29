@@ -3778,6 +3778,8 @@ components:
             - ALLOW
             - SPECIFY
             - NONE
+            - CONTACT
+            - SHIP_PARTIAL
         allowedReplacementSkuIds:
           type: array
           nullable: true
@@ -3942,6 +3944,8 @@ components:
             - ALLOW
             - SPECIFY
             - NONE
+            - CONTACT
+            - SHIP_PARTIAL
         allowedReplacementSkuIds:
           type: array
           items:
