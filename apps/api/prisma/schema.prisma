@@ -116,6 +116,7 @@ enum OrderEventType {
   ISSUE_REPORTED // W3-C S5:骑手异常上报（CUSTOMER_UNREACHABLE / REJECTED 等）
   OUT_OF_STOCK_REPORTED // 缺货履约闭环批1 2026-10-24:缺货登记（拣货段/骑手段兜底）
   REPLACED // 替换品批1 2026-10-29:用户采纳替代建议，原地改 OrderItem 快照（D8 审计）
+  CONTACT_REQUIRED // 缺货策略扩展 2026-11-29:CONTACT 策略缺货登记审计事件（不挂起，人工联系兜底）
 }
 
 /// 替换建议确认态（替换品批1 D4）：null=未触发确认（未登记建议项或策略 NONE）
@@ -128,8 +129,10 @@ enum SuggestionStatus {
 /// 订单级替换策略（替换品批1 D9）：下单三选一，默认 ALLOW 向后兼容存量单
 enum ReplacementPolicy {
   ALLOW // 允许任意本单内替代品
-  SPECIFY // 仅允许白名单 allowedReplacementSkuIds 内替代品
+  SPECIFY // 仅允许白名单 allowedReplacementSkuIds 内替代品（保留不删不暴露）
   NONE // 禁止建议项
+  CONTACT // 缺货策略扩展 2026-11-29 D1:同 ALLOW 行为 + 登记时写 CONTACT_REQUIRED 事件（人工联系兜底）
+  SHIP_PARTIAL // 缺货策略扩展 2026-11-29 D2:不走建议/替换，缺货项自动单项退款，其余项照常配送
 }
 
 /// 支付方式(v0.3 决策 D 全预留 + 批B 补位 3 渠道,2 真实 + 6 mock/stub)
