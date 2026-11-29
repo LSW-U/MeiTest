@@ -555,6 +555,14 @@
       "paymentLabel": "Payment",
       "payableAmount": "Payable",
       "paidAt": "Paid At",
+      "replacementPolicyLabel": "Replacement Policy",
+      "replacementPolicyValue": {
+        "ALLOW": "Allow replacements",
+        "CONTACT": "Contact customer first",
+        "NONE": "No replacements",
+        "SHIP_PARTIAL": "Ship partial · auto-refund",
+        "SPECIFY": "Whitelist replacements"
+      },
       "createdAt": "Created At",
       "remarkLabel": "Remark",
       "itemsTitle": "Items ({count})",
@@ -598,6 +606,7 @@
       "oosAddEvidence": "Add photos",
       "oosSuggestionPolicyNone": "Customer disabled replacements for this order — no suggestion available",
       "oosSuggestionPolicySpecify": "Customer restricted replacements to specific items — only whitelisted items selectable",
+      "oosSuggestionPolicyShipPartial": "Order is ship-partial (SHIP_PARTIAL) — out-of-stock items are auto-refunded, no replacement suggestion needed",
       "oosAmountDelta": "Out-of-stock amount",
       "customerLabel": "Customer",
       "customerDeleted": "User deleted",

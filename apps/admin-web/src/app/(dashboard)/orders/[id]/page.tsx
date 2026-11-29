@@ -292,6 +292,20 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
             </span>
           </CardContent>
         </Card>
+        {/* 缺货策略扩展 2026-11-29：订单级替换策略展示（此前详情页零展示）——
+            CONTACT/SHIP_PARTIAL 新策略对仓库/客服是操作依据（先联系 / 自动退款不弹建议） */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">
+              {t('admin.orders.replacementPolicyLabel')}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <span className="text-sm">
+              {t(`admin.orders.replacementPolicyValue.${order.replacementPolicy ?? 'ALLOW'}`)}
+            </span>
+          </CardContent>
+        </Card>
       </div>
 
       {/* 备注卡常显：顾客下单备注与 admin 编辑备注共用 remark 字段，空时显「无备注」避免误读为无此功能 */}

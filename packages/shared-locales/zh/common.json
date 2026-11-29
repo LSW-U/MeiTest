@@ -552,6 +552,14 @@
       "paymentLabel": "支付",
       "payableAmount": "应付金额",
       "paidAt": "支付时间",
+      "replacementPolicyLabel": "替换策略",
+      "replacementPolicyValue": {
+        "ALLOW": "允许替换",
+        "CONTACT": "缺货先联系",
+        "NONE": "禁止替换",
+        "SHIP_PARTIAL": "缺货发货·自动退款",
+        "SPECIFY": "白名单替换"
+      },
       "createdAt": "创建时间",
       "remarkLabel": "备注",
       "itemsTitle": "商品（{count} 件）",
@@ -595,6 +603,7 @@
       "oosAddEvidence": "添加取证照片",
       "oosSuggestionPolicyNone": "该订单客户已禁止替换 — 不可填替代建议",
       "oosSuggestionPolicySpecify": "客户仅允许白名单内商品替换 — 只能选择白名单内商品项",
+      "oosSuggestionPolicyShipPartial": "订单为缺货发货（SHIP_PARTIAL）— 缺货商品自动退款，无需填替代建议",
       "oosAmountDelta": "缺货金额",
       "customerLabel": "下单人",
       "customerDeleted": "用户已删除",

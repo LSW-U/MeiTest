@@ -46,7 +46,7 @@ export interface OrderItem {
   suggestionItemId?: string | null;
 }
 
-export type ReplacementPolicy = 'ALLOW' | 'SPECIFY' | 'NONE';
+export type ReplacementPolicy = 'ALLOW' | 'SPECIFY' | 'NONE' | 'CONTACT' | 'SHIP_PARTIAL';
 
 export interface OrderListItem {
   id: string;

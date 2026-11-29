@@ -89,23 +89,27 @@ export function OutOfStockDialog({
   // 替换品批1（D9/D13）：建议候选按下单策略过滤——
   // NONE：用户下单时明确禁替换 → 不给建议项（后端 E-OOS-009 硬拒，前端先挡）
   // SPECIFY：只允许白名单 SKU（后端 E-OOS-010，前端先挡并提示）
-  // ALLOW（缺省）：全部其他项可选（现状）
+  // SHIP_PARTIAL（缺货策略扩展 2026-11-29 D2）：不走建议——缺货项后端自动单项退款，
+  //   弹建议与行为不符（后端 E-OOS-013 硬拒，前端先挡）
+  // ALLOW / CONTACT（缺省）：全部其他项可选（CONTACT 行为同 ALLOW）
   const suggestionCandidates = useMemo(() => {
     const others = items.filter((i) => i.id !== itemId);
-    if (replacementPolicy === 'NONE') return [];
+    if (replacementPolicy === 'NONE' || replacementPolicy === 'SHIP_PARTIAL') return [];
     if (replacementPolicy === 'SPECIFY') {
       const whitelist = new Set(allowedReplacementSkuIds ?? []);
       return others.filter((i) => whitelist.has(i.skuId));
     }
     return others;
   }, [items, itemId, replacementPolicy, allowedReplacementSkuIds]);
-  const suggestionDisabled = replacementPolicy === 'NONE';
+  const suggestionDisabled = replacementPolicy === 'NONE' || replacementPolicy === 'SHIP_PARTIAL';
   const policyHint =
     replacementPolicy === 'NONE'
       ? t('admin.orders.oosSuggestionPolicyNone')
       : replacementPolicy === 'SPECIFY'
         ? t('admin.orders.oosSuggestionPolicySpecify')
-        : null;
+        : replacementPolicy === 'SHIP_PARTIAL'
+          ? t('admin.orders.oosSuggestionPolicyShipPartial')
+          : null;
 
   function resetForm() {
     setItemId('');

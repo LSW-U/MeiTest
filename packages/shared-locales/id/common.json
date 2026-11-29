@@ -552,6 +552,14 @@
       "paymentLabel": "Pembayaran",
       "payableAmount": "Bayar",
       "paidAt": "Dibayar Pada",
+      "replacementPolicyLabel": "Kebijakan Penggantian",
+      "replacementPolicyValue": {
+        "ALLOW": "Izinkan penggantian",
+        "CONTACT": "Hubungi pelanggan dulu",
+        "NONE": "Tanpa penggantian",
+        "SHIP_PARTIAL": "Kirim parsial · refund otomatis",
+        "SPECIFY": "Penggantian daftar putih"
+      },
       "createdAt": "Dibuat Pada",
       "remarkLabel": "Catatan",
       "itemsTitle": "Item ({count})",
@@ -595,6 +603,7 @@
       "oosAddEvidence": "Tambah foto bukti",
       "oosSuggestionPolicyNone": "Pelanggan melarang penggantian untuk pesanan ini — tidak ada saran tersedia",
       "oosSuggestionPolicySpecify": "Pelanggan membatasi penggantian ke item tertentu — hanya item dalam daftar putih yang dapat dipilih",
+      "oosSuggestionPolicyShipPartial": "Pesanan ship-partial (SHIP_PARTIAL) — item kehabisan stok otomatis direfund, tidak perlu saran pengganti",
       "oosAmountDelta": "Jumlah barang habis",
       "customerLabel": "Pelanggan",
       "customerDeleted": "Pengguna dihapus",

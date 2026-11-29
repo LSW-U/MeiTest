@@ -552,6 +552,14 @@
       "paymentLabel": "Pagamento",
       "payableAmount": "Pagável",
       "paidAt": "Pago Em",
+      "replacementPolicyLabel": "Política de Substituição",
+      "replacementPolicyValue": {
+        "ALLOW": "Permitir substituições",
+        "CONTACT": "Contactar cliente primeiro",
+        "NONE": "Sem substituições",
+        "SHIP_PARTIAL": "Envio parcial · reembolso automático",
+        "SPECIFY": "Substituições por lista branca"
+      },
       "createdAt": "Criado Em",
       "remarkLabel": "Observação",
       "itemsTitle": "Itens ({count})",
@@ -595,6 +603,7 @@
       "oosAddEvidence": "Adicionar fotos de evidência",
       "oosSuggestionPolicyNone": "O cliente desativou substituições neste pedido — nenhuma sugestão disponível",
       "oosSuggestionPolicySpecify": "O cliente restringiu substituições a itens específicos — apenas itens da lista branca selecionáveis",
+      "oosSuggestionPolicyShipPartial": "Pedido é envio parcial (SHIP_PARTIAL) — itens em falta são reembolsados automaticamente, sem sugestão de substituição",
       "oosAmountDelta": "Valor em falta",
       "customerLabel": "Cliente",
       "customerDeleted": "Usuário excluído",
