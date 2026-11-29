@@ -56,6 +56,11 @@ export interface OosRefundCandidate {
   fullShortage: boolean;
   /** 订单 warehouseId（scope 匹配） */
   warehouseId: string | null;
+  /**
+   * 缺货策略扩展 2026-11-29 D2：订单策略 SHIP_PARTIAL 时置 true——跳过全局规则阈值开关
+   *（策略本身即用户下单意愿「缺货商品退款」，不埋阈值）；免审上限/防超额/合并账守卫照常。
+   */
+  bypassRuleGate?: boolean;
 }
 
 /** system 退款通路结果 */
@@ -102,32 +107,35 @@ export class OutOfStockRefundService {
     // 1. 规则读取（精确行 → 全局行 → 默认）
     const rule = await this.resolveRule(candidate.warehouseId);
 
-    // 2. 开关判定
-    if (candidate.fullShortage) {
-      if (!rule.autoRefundFullShortage) {
-        logger.info({ msg: 'OOS_REFUND_RULE_DISABLED', orderId: candidate.orderId, kind: 'full' });
-        return { triggered: false, refundId: null, amount: 0, mode: 'none' };
-      }
-    } else {
-      if (!rule.partialShortageThresholdEnabled || rule.partialShortageThresholdBp == null) {
-        return { triggered: false, refundId: null, amount: 0, mode: 'none' };
-      }
-      // 占比 = 可退金额 / 订单 payableAmount（万分位）；查订单 payable 做分母
-      const order = await db.order.findUnique({
-        where: { id: candidate.orderId },
-        select: { payableAmount: true },
-      });
-      const payable = order?.payableAmount ?? 0;
-      const refundable = candidate.items.reduce((s, i) => s + i.unitPrice * i.refundQty, 0);
-      const ratioBp = payable > 0 ? Math.round((refundable / payable) * 10_000) : 0;
-      if (ratioBp < rule.partialShortageThresholdBp) {
-        logger.info({
-          msg: 'OOS_REFUND_THRESHOLD_NOT_MET',
-          orderId: candidate.orderId,
-          ratioBp,
-          thresholdBp: rule.partialShortageThresholdBp,
+    // 2. 开关判定（缺货策略扩展 2026-11-29 D2：bypassRuleGate=SHIP_PARTIAL 跳过阈值开关，
+    //    fullShortage 开关跳过仅当未 bypass——全缺开关对 SHIP_PARTIAL 同样不适用）
+    if (!candidate.bypassRuleGate) {
+      if (candidate.fullShortage) {
+        if (!rule.autoRefundFullShortage) {
+          logger.info({ msg: 'OOS_REFUND_RULE_DISABLED', orderId: candidate.orderId, kind: 'full' });
+          return { triggered: false, refundId: null, amount: 0, mode: 'none' };
+        }
+      } else {
+        if (!rule.partialShortageThresholdEnabled || rule.partialShortageThresholdBp == null) {
+          return { triggered: false, refundId: null, amount: 0, mode: 'none' };
+        }
+        // 占比 = 可退金额 / 订单 payableAmount（万分位）；查订单 payable 做分母
+        const order = await db.order.findUnique({
+          where: { id: candidate.orderId },
+          select: { payableAmount: true },
         });
-        return { triggered: false, refundId: null, amount: 0, mode: 'none' };
+        const payable = order?.payableAmount ?? 0;
+        const refundable = candidate.items.reduce((s, i) => s + i.unitPrice * i.refundQty, 0);
+        const ratioBp = payable > 0 ? Math.round((refundable / payable) * 10_000) : 0;
+        if (ratioBp < rule.partialShortageThresholdBp) {
+          logger.info({
+            msg: 'OOS_REFUND_THRESHOLD_NOT_MET',
+            orderId: candidate.orderId,
+            ratioBp,
+            thresholdBp: rule.partialShortageThresholdBp,
+          });
+          return { triggered: false, refundId: null, amount: 0, mode: 'none' };
+        }
       }
     }
 

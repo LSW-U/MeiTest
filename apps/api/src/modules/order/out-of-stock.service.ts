@@ -73,6 +73,10 @@ export interface OutOfStockReportResult {
   orderCancelled: boolean;
   /** 替换品批1（D6）：本次登记带建议项且已置 PENDING（true = 退款引擎跳过，等用户决策/超时） */
   suggestionPending?: boolean;
+  /** 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 全缺不取消转全额退款的事务内判定中间结果 */
+  shipPartialFullShortage?: boolean;
+  /** 缺货策略扩展 2026-11-29 D2：登记时读到的订单策略是否 SHIP_PARTIAL（commit 后 bypass 判定用） */
+  shipPartial?: boolean;
 }
 
 @Injectable()
@@ -144,8 +148,13 @@ export class OutOfStockService {
     // cancelOrderInternal 自身幂等（updateMany 条件守卫）兜底取消侧并发，不收进本事务
     // （其内部自带 withTransaction，嵌套会开独立事务，语义仍正确：判定为真才走到它）。
     const result = await withTransaction(async (tx: Tx) => {
+      // 缺货策略扩展 2026-11-29 D1/D2：登记前读策略（CONTACT 写事件 / SHIP_PARTIAL 全缺不取消）
+      const reportOrder = await tx.order.findUnique({
+        where: { id: orderId },
+        select: { replacementPolicy: true },
+      });
       // 替换品批1（D6）：登记带建议项且策略允许 → 置 PENDING 锁定（不直退）；
-      // ACCEPTED/DECLINED 决策后再走差额/全额退款。NONE/SPECIFY 非法已在上方拦截。
+      // ACCEPTED/DECLINED 决策后再走差额/全额退款。NONE/SPECIFY/SHIP_PARTIAL 非法已在上方拦截。
       const suggestionPending = Boolean(input.suggestionItemId) && (await this.policyAllowsSuggestion(orderId));
       // P1-F（批2 20261122）：幂等读移入事务 + 条件翻转（review2-fix-3 同款）——
       // where 带 outOfStockQty:null，count=0 说明并发赢家（另一 staff）已登记 → E-OOS-003
@@ -181,6 +190,24 @@ export class OutOfStockService {
         tx,
       );
 
+      // 缺货策略扩展 2026-11-29 D1：CONTACT 策略登记 → 追加 CONTACT_REQUIRED 审计事件
+      //（同事务，OUT_OF_STOCK_REPORTED 之外并行一笔，metadata 同快照口径）
+      if (reportOrder?.replacementPolicy === 'CONTACT') {
+        await this.writeContactRequiredEvent(
+          orderId,
+          {
+            itemId,
+            outOfStockQty: input.outOfStockQty,
+            reason: input.reason,
+            source: 'ADMIN',
+            operatorId: input.operatorId,
+            deviceType: input.deviceType,
+            perspective: input.perspective,
+          },
+          tx,
+        );
+      }
+
       logger.info({
         msg: 'OUT_OF_STOCK_REPORTED_ADMIN',
         orderId,
@@ -198,7 +225,31 @@ export class OutOfStockService {
         perspective: input.perspective,
       }, tx);
 
-      return { itemId, orderId, outOfStockQty: input.outOfStockQty, orderCancelled, suggestionPending };
+      // 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 全缺不取消（cancelIfFullyOutOfStock 内拦截
+      // 返 false）——标记 fullShortage 交 commit 后 triggerRefundEngine 走全额退款
+      //（refundable = 全部已登记项之和 = 整单金额，引擎金额计算按项级 outOfStockQty）
+      const shipPartialFullShortage =
+        reportOrder?.replacementPolicy === 'SHIP_PARTIAL' &&
+        !orderCancelled &&
+        (await (async () => {
+          const fresh = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+          if (!fresh || fresh.status === 'CANCELLED' || fresh.status === 'COMPLETED') return false;
+          return (
+            fresh.items.length > 0 &&
+            fresh.items.every((i) => i.outOfStockQty != null && i.outOfStockQty >= i.quantity)
+          );
+        })());
+
+      return {
+        itemId,
+        orderId,
+        outOfStockQty: input.outOfStockQty,
+        orderCancelled,
+        suggestionPending,
+        shipPartialFullShortage,
+        // 事务内读到的策略透传（commit 后 triggerRefundEngine bypass 判定用）
+        shipPartial: reportOrder?.replacementPolicy === 'SHIP_PARTIAL',
+      };
     });
 
     // 批2（D16）：事务已 commit，同步直推（推送失败不回滚登记——notify 内部全链 try/catch +
@@ -210,8 +261,12 @@ export class OutOfStockService {
     });
     // 批3（D9b）：事务已 commit，触发 system 自动退款引擎（内部规则判定，不命中静默返回）
     // 替换品批1（D6）：登记带建议项且置了 PENDING → 不直退（退款决策权交用户决策端点/超时队列）
-    if (!result.suggestionPending) {
-      await this.triggerRefundEngine(orderId, result.orderCancelled);
+    // 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 缺货项必退（跳过全局规则阈值开关——策略本身
+    // 即用户下单意愿，不埋阈值；fullShortage 传判定结果：全缺→整单金额直退不取消，部分缺→单项退款）
+    if (result.shipPartialFullShortage) {
+      await this.triggerRefundEngine(orderId, true, true);
+    } else if (!result.suggestionPending) {
+      await this.triggerRefundEngine(orderId, result.orderCancelled, result.shipPartial === true);
     }
     return result;
   }
@@ -314,6 +369,11 @@ export class OutOfStockService {
     // P2-1 同口径：登记 + 事件收进事务（骑手段永不触发取消，无判定侧并发问题，
     // 事务化只为两步写原子性）
     const result = await withTransaction(async (tx: Tx) => {
+      // 缺货策略扩展 2026-11-29 D1：登记前读策略（CONTACT 写事件，同 admin 链口径）
+      const reportOrder = await tx.order.findUnique({
+        where: { id: orderId },
+        select: { replacementPolicy: true },
+      });
       // 替换品批1（D6）：登记带建议项且策略允许 → 置 PENDING 锁定（同 admin 链）
       const suggestionPending = Boolean(input.suggestionItemId) && (await this.policyAllowsSuggestion(orderId));
       // P1-F（批2 20261122）：事务内条件翻转（review2-fix-3 同款）——where 带
@@ -348,6 +408,21 @@ export class OutOfStockService {
         tx,
       );
 
+      // 缺货策略扩展 2026-11-29 D1：CONTACT 策略登记 → 追加 CONTACT_REQUIRED 审计事件（同 admin 链）
+      if (reportOrder?.replacementPolicy === 'CONTACT') {
+        await this.writeContactRequiredEvent(
+          orderId,
+          {
+            itemId: targetId,
+            outOfStockQty: input.outOfStockQty,
+            reason: input.reason,
+            source: 'RIDER',
+            operatorId: input.riderUserId,
+          },
+          tx,
+        );
+      }
+
       logger.info({
         msg: 'OUT_OF_STOCK_REPORTED_RIDER',
         orderId,
@@ -356,7 +431,15 @@ export class OutOfStockService {
         reason: input.reason,
       });
 
-      return { itemId: targetId, orderId, outOfStockQty: input.outOfStockQty, orderCancelled: false, suggestionPending };
+      return {
+        itemId: targetId,
+        orderId,
+        outOfStockQty: input.outOfStockQty,
+        orderCancelled: false,
+        suggestionPending,
+        // 事务内读到的策略透传（commit 后 triggerRefundEngine bypass 判定用）
+        shipPartial: reportOrder?.replacementPolicy === 'SHIP_PARTIAL',
+      };
     });
 
     // 批2（D16）：事务已 commit，同步直推（同 admin 链）；骑手段恒部分缺（D12）→ 非取消文案
@@ -367,7 +450,11 @@ export class OutOfStockService {
     });
     // 批3（D9b）：骑手段恒部分缺 → fullShortage=false（引擎侧阈值开关默认关，不命中静默返回）
     // 替换品批1（D6）：同 admin 链，PENDING 锁定时跳过退款引擎
-    if (!result.suggestionPending) {
+    // 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 骑手段同样必退（bypass 阈值）
+    if (result.suggestionPending) return result; // notify 已在上面同步直推
+    if (result.shipPartial) {
+      await this.triggerRefundEngine(orderId, false, true);
+    } else {
       await this.triggerRefundEngine(orderId, false);
     }
     return result;
@@ -404,7 +491,11 @@ export class OutOfStockService {
    * 推送由引擎内部完成（notify 吞错纪律）；引擎未注入（单测）或抛错时仅告警，
    * 不影响登记事实（与 notifyOutOfStock 同款失败不回滚纪律）。
    */
-  private async triggerRefundEngine(orderId: string, fullShortage: boolean): Promise<void> {
+  private async triggerRefundEngine(
+    orderId: string,
+    fullShortage: boolean,
+    bypassRuleGate = false,
+  ): Promise<void> {
     if (!this.refundEngine) return;
     try {
       const items = await db.orderItem.findMany({
@@ -427,6 +518,7 @@ export class OutOfStockService {
         })),
         fullShortage,
         warehouseId: order?.warehouseId ?? null,
+        ...(bypassRuleGate ? { bypassRuleGate: true } : {}),
       });
     } catch (e) {
       // 退款引擎失败不回滚登记（D9b：登记是事实，退款可人工补——告警后继续）
@@ -640,6 +732,14 @@ export class OutOfStockService {
         message: 'Order policy NONE does not allow replacement suggestions',
       });
     }
+    // 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 不走建议/替换（行为等价 NONE 的「不换」），
+    // 缺货项由退款引擎自动单项退款——带建议项直接拒（E-OOS-013）
+    if (order.replacementPolicy === 'SHIP_PARTIAL') {
+      throw new ConflictException({
+        code: 'E-OOS-013',
+        message: 'Order policy SHIP_PARTIAL does not allow replacement suggestions (out-of-stock items are auto-refunded)',
+      });
+    }
     if (order.replacementPolicy === 'SPECIFY') {
       const suggestion = await db.orderItem.findUnique({
         where: { id: suggestionItemId },
@@ -659,14 +759,15 @@ export class OutOfStockService {
 
   /**
    * 替换品批1（D6）：策略是否允许建议项（登记事务内置 PENDING 前判定）。
-   * NONE → false；ALLOW/SPECIFY（建议项合法性已由 assertSuggestionAllowedByPolicy 硬校验）→ true。
+   * NONE / SHIP_PARTIAL（缺货策略扩展 2026-11-29 D2：不走建议）→ false；
+   * ALLOW/SPECIFY/CONTACT（建议项合法性已由 assertSuggestionAllowedByPolicy 硬校验）→ true。
    */
   private async policyAllowsSuggestion(orderId: string): Promise<boolean> {
     const order = await db.order.findUnique({
       where: { id: orderId },
       select: { replacementPolicy: true },
     });
-    return order?.replacementPolicy !== 'NONE';
+    return order?.replacementPolicy !== 'NONE' && order?.replacementPolicy !== 'SHIP_PARTIAL';
   }
 
   /**
@@ -694,6 +795,11 @@ export class OutOfStockService {
     // ——该单不取消，等用户决策（ACCEPTED=替换落单继续履约 / DECLINED=决策端点重判全缺后取消+退款）
     // 或超时 processor 自动拒绝后重判。否则全缺取消会把 PENDING 锁进 CANCELLED，决策窗口
     // 409 + processor 候选过滤排除 → 该缺货量退款永不发生（死锁）。
+    // 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL 禁整单取消（方案 §3.4）——全缺时
+    // 不走取消链，转全额退款（triggerRefundEngine fullShortage=true 引擎直退，退款金额
+    // = 全部已登记项之和；订单保持原状态）。SHIP_PARTIAL 建议项已被 E-OOS-013 硬拒，
+    // 不会出现 PENDING，无需豁免判定。
+    if (order.replacementPolicy === 'SHIP_PARTIAL') return false;
     const hasPendingSuggestion = order.items.some((i) => i.suggestionStatus === 'PENDING');
     const fullyShort =
       order.items.length > 0 &&
@@ -719,8 +825,7 @@ export class OutOfStockService {
     return true;
   }
 
-  /** 写 OUT_OF_STOCK_REPORTED 事件（metadata 带项级快照，审计用；tx 可选——P2-1 事务内传入） */
-  private async writeReportEvent(
+  /** 写 OUT_OF_STOCK_REPORTED 事件（metadata 带项级快照，审计用；tx 可选——P2-1 事务内传入） */  private async writeReportEvent(
     orderId: string,
     payload: {
       itemId: string;
@@ -745,6 +850,50 @@ export class OutOfStockService {
         orderId,
         eventType: 'OUT_OF_STOCK_REPORTED',
         // 登记不改变订单状态（缺货是项级事实，D4）：from = to = 当前状态
+        fromStatus: order.status,
+        toStatus: order.status,
+        operatorId: payload.operatorId ?? null,
+        deviceType: toPrismaDeviceType(payload.deviceType),
+        perspective: payload.perspective ?? null,
+        metadata: {
+          itemId: payload.itemId,
+          outOfStockQty: payload.outOfStockQty,
+          reason: payload.reason,
+          source: payload.source,
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  /**
+   * 缺货策略扩展 2026-11-29 D1：CONTACT 策略缺货登记写 CONTACT_REQUIRED 事件。
+   *
+   * CONTACT 行为同 ALLOW（建议/退款链全部照常，白得），仅多一笔审计事件供 admin
+   * 看板提示「该客户下单要求先联系」——不新增状态机节点、不挂起（方案 §3.4 D1）。
+   * 与 OUT_OF_STOCK_REPORTED 并行写入（同一事务，样例照 writeReportEvent :723-760）。
+   */
+  private async writeContactRequiredEvent(
+    orderId: string,
+    payload: {
+      itemId: string;
+      outOfStockQty: number;
+      reason: string;
+      source: 'ADMIN' | 'RIDER';
+      operatorId?: string;
+      deviceType?: ContractDeviceType;
+      perspective?: string;
+    },
+    tx?: Tx,
+  ): Promise<void> {
+    const client = tx ?? db;
+    const order = await client.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    if (!order) {
+      throw new NotFoundException({ code: 'E-ORDER-004', message: `Order not found: ${orderId}` });
+    }
+    await client.orderEvent.create({
+      data: {
+        orderId,
+        eventType: 'CONTACT_REQUIRED',
         fromStatus: order.status,
         toStatus: order.status,
         operatorId: payload.operatorId ?? null,
