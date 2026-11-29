@@ -132,8 +132,10 @@ describe('OutOfStockService 替换策略校验（批1 D9/D13）', () => {
         replacementPolicy: 'SPECIFY',
         allowedReplacementSkuIds: ['sku-2'],
       })
+      .mockResolvedValueOnce(buildOrder({ replacementPolicy: 'SPECIFY', allowedReplacementSkuIds: ['sku-2'] })) // 策略预读（事务内）
       .mockResolvedValueOnce(buildOrder({ replacementPolicy: 'SPECIFY', allowedReplacementSkuIds: ['sku-2'] })) // policyAllowsSuggestion
-      .mockResolvedValueOnce(buildOrder({ replacementPolicy: 'SPECIFY', allowedReplacementSkuIds: ['sku-2'] })); // 全缺判定重读
+      .mockResolvedValueOnce(buildOrder({ replacementPolicy: 'SPECIFY', allowedReplacementSkuIds: ['sku-2'] })) // 全缺判定重读
+      .mockResolvedValue(buildOrder({ replacementPolicy: 'SPECIFY', allowedReplacementSkuIds: ['sku-2'] })); // 后续重读（SHIP_PARTIAL 标记等）兜底
     mockDb.orderItem.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
       where.id === 'item-1' ? buildItem() : buildItem({ id: 'item-2', skuId: 'sku-2' }),
     );
@@ -402,11 +404,17 @@ describe('P1-2 全缺豁免与决策后重判（2026-10-29）', () => {
   });
 
   it('整单全缺 + 无 PENDING → 登记链照常取消（既有行为不回归）', async () => {
-    // order.findUnique 调用序（无建议项）：1 preOrder → 2 writeReportEvent → 3 全缺判定
+    // order.findUnique 调用序（无建议项）：1 preOrder → 2 策略预读（事务内） → 3 writeReportEvent → 4 全缺判定 → 5 SHIP_PARTIAL 标记兜底重读
     mockDb.order.findUnique
       .mockResolvedValueOnce(buildOrder())
       .mockResolvedValueOnce(buildOrder())
+      .mockResolvedValueOnce(buildOrder())
       .mockResolvedValueOnce(
+        buildOrder({
+          items: [buildItem({ outOfStockQty: 2 })],
+        }),
+      )
+      .mockResolvedValue(
         buildOrder({
           items: [buildItem({ outOfStockQty: 2 })],
         }),

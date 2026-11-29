@@ -270,4 +270,45 @@ describe('OutOfStockRefundService（批3 D9b system 通路）', () => {
       }),
     );
   });
+
+  // ── 缺货策略扩展 2026-11-29 D2：SHIP_PARTIAL bypassRuleGate ──
+  it('SHIP_PARTIAL bypassRuleGate：阈值关 + 部分缺 → 仍触发（策略即下单意愿，不埋阈值）', async () => {
+    // 规则默认阈值关（beforeEach null 行）——非 bypass 时此候选静默返回
+    const result = await service.processOutOfStockRefund(
+      buildCandidate({ fullShortage: false, bypassRuleGate: true }),
+    );
+
+    expect(result.triggered).toBe(true);
+    expect(result.mode).toBe('direct');
+  });
+
+  it('SHIP_PARTIAL bypassRuleGate：全缺开关关 → 仍触发全额退款', async () => {
+    mockDb.outOfStockRule.findFirst.mockResolvedValue({
+      ...DEFAULT_OOS_RULE,
+      autoRefundFullShortage: false,
+    });
+
+    const result = await service.processOutOfStockRefund(
+      buildCandidate({ fullShortage: true, bypassRuleGate: true }),
+    );
+
+    expect(result.triggered).toBe(true);
+    expect(result.mode).toBe('direct');
+  });
+
+  it('SHIP_PARTIAL bypass 不豁免免审上限：金额超限仍落 PENDING 人工（D17 守卫照常）', async () => {
+    // 金额 9000（item 9000×1）> 上限 5000 → mode=pending（不进 completeSystemRefundTx）
+    const result = await service.processOutOfStockRefund(
+      buildCandidate({
+        fullShortage: false,
+        bypassRuleGate: true,
+        items: [
+          { orderItemId: 'item-1', skuId: 'sku-1', productName: { en: 'Milk' }, unitPrice: 9000, refundQty: 1 },
+        ],
+      }),
+    );
+
+    expect(result.triggered).toBe(true);
+    expect(result.mode).toBe('pending');
+  });
 });

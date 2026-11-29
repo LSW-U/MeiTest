@@ -614,4 +614,118 @@ describe('OutOfStockService', () => {
       expect(result.orderCancelled).toBe(false);
     });
   });
+
+  // ── 缺货策略扩展 2026-11-29（CONTACT 事件 / SHIP_PARTIAL 不取消转全退 / 建议项拒绝）──
+  describe('缺货策略扩展 20261129', () => {
+    function buildEngine() {
+      return { processOutOfStockRefund: vi.fn().mockResolvedValue({ triggered: true, refundId: 'r1', amount: 1000, mode: 'direct' }) };
+    }
+
+    it('CONTACT 策略登记 → 写 CONTACT_REQUIRED 事件（与 OUT_OF_STOCK_REPORTED 并行两笔）', async () => {
+      mockDb.order.findUnique.mockResolvedValue(buildOrder({ replacementPolicy: 'CONTACT' }));
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem());
+      mockDb.orderEvent.create.mockResolvedValue({});
+      const svc = new OutOfStockService(null, { cancelOrderInternal: vi.fn() } as never);
+
+      await svc.adminReportItemOutOfStock('order-1', 'item-1', baseInput);
+
+      const eventTypes = mockDb.orderEvent.create.mock.calls.map(
+        ([arg]) => (arg as { data: { eventType: string } }).data.eventType,
+      );
+      expect(eventTypes).toContain('OUT_OF_STOCK_REPORTED');
+      expect(eventTypes).toContain('CONTACT_REQUIRED');
+      expect(mockDb.orderEvent.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('ALLOW 策略登记 → 不写 CONTACT_REQUIRED（仅 1 笔事件）', async () => {
+      mockDb.order.findUnique.mockResolvedValue(buildOrder({ replacementPolicy: 'ALLOW' }));
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem());
+      mockDb.orderEvent.create.mockResolvedValue({});
+      const svc = new OutOfStockService(null, { cancelOrderInternal: vi.fn() } as never);
+
+      await svc.adminReportItemOutOfStock('order-1', 'item-1', baseInput);
+
+      const eventTypes = mockDb.orderEvent.create.mock.calls.map(
+        ([arg]) => (arg as { data: { eventType: string } }).data.eventType,
+      );
+      expect(eventTypes).toEqual(['OUT_OF_STOCK_REPORTED']);
+    });
+
+    it('SHIP_PARTIAL 部分缺 → 不取消 + 退款引擎 bypassRuleGate 触发（单项退款）', async () => {
+      // 多项订单：item-1 登记 2 件缺，item-2 正常 → 部分缺不取消
+      mockDb.order.findUnique.mockResolvedValue(
+        buildOrder({ replacementPolicy: 'SHIP_PARTIAL', items: [buildItem({ quantity: 3 }), buildItem({ id: 'item-2' })] }),
+      );
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem({ quantity: 3 }));
+      mockDb.orderEvent.create.mockResolvedValue({});
+      const engine = buildEngine();
+      const svc = new OutOfStockService(null, { cancelOrderInternal: vi.fn() } as never, null, engine as never);
+
+      const result = await svc.adminReportItemOutOfStock('order-1', 'item-1', baseInput);
+
+      expect(result.orderCancelled).toBe(false);
+      expect(result.shipPartial).toBe(true);
+      expect(engine.processOutOfStockRefund).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'order-1', fullShortage: false, bypassRuleGate: true }),
+      );
+    });
+
+    it('SHIP_PARTIAL 全缺 → 不取消（cancelOrderInternal 不调）+ 引擎 fullShortage=true 全额退款', async () => {
+      mockDb.order.findUnique.mockResolvedValue(
+        buildOrder({ replacementPolicy: 'SHIP_PARTIAL', items: [buildItem({ quantity: 3, outOfStockQty: 3 })] }),
+      );
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem({ quantity: 3 }));
+      mockDb.orderEvent.create.mockResolvedValue({});
+      const cancelFn = vi.fn();
+      const engine = buildEngine();
+      const svc = new OutOfStockService(null, { cancelOrderInternal: cancelFn } as never, null, engine as never);
+
+      const result = await svc.adminReportItemOutOfStock('order-1', 'item-1', {
+        ...baseInput,
+        outOfStockQty: 3,
+      });
+
+      expect(result.orderCancelled).toBe(false);
+      expect(result.shipPartialFullShortage).toBe(true);
+      expect(cancelFn).not.toHaveBeenCalled();
+      expect(engine.processOutOfStockRefund).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'order-1', fullShortage: true, bypassRuleGate: true }),
+      );
+    });
+
+    it('SHIP_PARTIAL 带建议项 → E-OOS-013（不走建议/替换）', async () => {
+      mockDb.order.findUnique
+        .mockResolvedValueOnce(buildOrder({ replacementPolicy: 'SHIP_PARTIAL' }))
+        .mockResolvedValueOnce({ replacementPolicy: 'SHIP_PARTIAL', allowedReplacementSkuIds: null });
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem());
+      const svc = new OutOfStockService(null, { cancelOrderInternal: vi.fn() } as never);
+
+      await expect(
+        svc.adminReportItemOutOfStock('order-1', 'item-1', { ...baseInput, suggestionItemId: 'item-2' }),
+      ).rejects.toMatchObject({ response: { code: 'E-OOS-013' } });
+    });
+
+    it('SHIP_PARTIAL 骑手段登记 → 引擎 bypassRuleGate 触发（部分缺）', async () => {
+      mockDb.order.findUnique.mockResolvedValue(
+        buildOrder({ status: 'OUT_FOR_DELIVERY', replacementPolicy: 'SHIP_PARTIAL', items: [buildItem(), buildItem({ id: 'item-2' })] }),
+      );
+      mockDb.deliveryTask.findFirst.mockResolvedValue({ id: 'task-1' });
+      mockDb.orderItem.findMany.mockResolvedValue([buildItem(), buildItem({ id: 'item-2', skuId: 'sku-2' })]);
+      mockDb.orderItem.findUnique.mockResolvedValue(buildItem());
+      mockDb.orderEvent.create.mockResolvedValue({});
+      const engine = buildEngine();
+      const svc = new OutOfStockService(null, { cancelOrderInternal: vi.fn() } as never, null, engine as never);
+
+      const result = await svc.riderReportOutOfStock('order-1', {
+        riderUserId: 'rider-u1',
+        outOfStockQty: 1,
+        reason: 'DAMAGED',
+      }, 'rp-1');
+
+      expect(result.orderCancelled).toBe(false);
+      expect(engine.processOutOfStockRefund).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'order-1', fullShortage: false, bypassRuleGate: true }),
+      );
+    });
+  });
 });
